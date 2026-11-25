@@ -158,6 +158,28 @@ void canWrite(PMFCGI& status, Payload& payload) {
 	guardOp<priv, Op::write, handler>(status, payload);
 }
 
+// A route several areas read (a list whose rows belong to more than one bit): passes when one of
+// the bits has read, tried in order. lastCheck names the bit that passed, or the first one on a 403.
+// The handler goes first: a pack must be the last template parameter.
+template <void (*handler)(PMFCGI& status, Payload& payload), auto first, auto... rest>
+void canReadAny(PMFCGI& status, Payload& payload) {
+	auto& base             = rbk::Auth::conf();
+	rbk::Auth::lastCheck() = rbk::Auth::LastCheck{.priv = static_cast<int>(first), .op = static_cast<u8>(Op::read)};
+	if (!base.isLogged || !base.isLogged()) {
+		rbk::Auth::denyRoute(status, payload, 401);
+		return;
+	}
+	for (const int priv : {static_cast<int>(first), static_cast<int>(rest)...}) {
+		const auto result = check(priv, Op::read);
+		if (result != rbk::Auth::CheckResult::deny403) {
+			rbk::Auth::lastCheck() = rbk::Auth::LastCheck{.priv = priv, .op = static_cast<u8>(Op::read), .result = result};
+			handler(status, payload);
+			return;
+		}
+	}
+	rbk::Auth::denyRoute(status, payload, 403);
+}
+
 // the POST branch of a mixed route; false = the 403 and its audit row are done
 template <auto priv>
 bool needWrite(PMFCGI& status, Payload& payload) {
