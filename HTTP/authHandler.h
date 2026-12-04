@@ -171,8 +171,17 @@ struct LastCheck {
 	// -1), and nothing when it passes.
 	bool byHandler = false;
 };
-[[nodiscard]] LastCheck& lastCheck(); // thread-local
-void                     resetLastCheck();
+// Inline, so beast.cpp (it calls resetLastCheck on each request) does not need authHandler.cpp:
+// a project without the login handler can leave authHandler.cpp and loginLimiter.cpp out.
+namespace detail {
+inline thread_local LastCheck tlLastCheck;
+} // namespace detail
+[[nodiscard]] inline LastCheck& lastCheck() { // thread-local
+	return detail::tlLastCheck;
+}
+inline void resetLastCheck() {
+	detail::tlLastCheck = LastCheck{};
+}
 
 //short circuit a routed handler: 401 not logged, 403 insufficient level (with audit trail hook).
 //Also sets lastCheck().result to deny401 / deny403.
