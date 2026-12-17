@@ -3,7 +3,7 @@
 include(CMakeFindDependencyMacro)
 
 find_dependency(Qt6 REQUIRED COMPONENTS Core)
-find_dependency(Boost 1.83 REQUIRED)
+find_dependency(Boost 1.83 REQUIRED COMPONENTS charconv)
 find_dependency(fmt REQUIRED)
 
 include(FindPkgConfig)

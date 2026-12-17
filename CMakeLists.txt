@@ -81,9 +81,9 @@ if(NOT Qt6_FOUND)
     )
 endif()
 if(RBK_BUILD_TESTS)
-    find_package(Boost 1.83 REQUIRED COMPONENTS unit_test_framework)
+    find_package(Boost 1.83 REQUIRED COMPONENTS charconv unit_test_framework)
 else()
-    find_package(Boost 1.83 REQUIRED)
+    find_package(Boost 1.83 REQUIRED COMPONENTS charconv)
 endif()
 find_package(fmt REQUIRED)
 
@@ -730,6 +730,7 @@ target_link_libraries(rbk
     PUBLIC
         Qt6::Core
         Boost::boost
+        Boost::charconv # Boost.JSON 1.93 calls it
         fmt::fmt
         PkgConfig::MARIADB
 )

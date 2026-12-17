@@ -60,6 +60,9 @@ struct BJIntrusive {
 #elif BOOST_VERSION == 109100 || BOOST_VERSION == 109200
 // 1.92 only swapped *res for res.unsafe_value() and folded throw_system_error into .value(): same behaviour
 #include "rbk/BoostJson/override/value_to_109100.hpp"
+#elif BOOST_VERSION == 109300
+// 1.93 renamed the conversion tags (value_conversion_tag -> json_value_category, ...): its own copy
+#include "rbk/BoostJson/override/value_to_109300.hpp"
 #else
 #pragma message "Unsupported Boost version " BOOST_PP_STRINGIZE(BOOST_VERSION) " for the intrusive HTTP Json customize one from json/detail/value_to.hpp"
 #include <boost/json/detail/value_to.hpp>
