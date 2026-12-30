@@ -1051,6 +1051,21 @@ sqlResult DB::getWarning(bool useSuppressionList) const {
 	return ok;
 }
 
+namespace {
+/** The error of a fetch, read at once: mysql_next_result() clears it, and so does the SHOW WARNINGS of getWarning(). */
+struct FetchError {
+	unsigned int code = 0;
+	std::string  text;
+
+	void read(MYSQL* conn) {
+		code = mysql_errno(conn);
+		if (code) {
+			text = mysql_error(conn);
+		}
+	}
+};
+} // namespace
+
 sqlResult DB::fetchResult(SQLLogger* sqlLogger) const {
 	QElapsedTimer timer;
 	timer.start(); // this will be stopped in the destructor of sql logger
@@ -1066,9 +1081,19 @@ sqlResult DB::fetchResult(SQLLogger* sqlLogger) const {
 	bool         first      = true;
 	unsigned int num_fields = 0;
 	MYSQL_FIELD* fields     = nullptr;
+	FetchError   failed;
+	// queryInner lets some errors pass on purpose (uniqueViolationNothrow, an empty query): still in conn, not of this fetch.
+	const bool letPass = mysql_errno(conn) != 0;
 	do {
 		// swap the whole result set we do not expect 1Gb+ result set here
 		MYSQL_RES* result = mysql_store_result(conn);
+		if (!result && !letPass) {
+			// The server sends the columns first, then reads the rows: a lock wait or a deadlock can come only now.
+			failed.read(conn);
+			if (failed.code) {
+				break;
+			}
+		}
 
 		if (result) {
 			if (first) {
@@ -1110,6 +1135,9 @@ sqlResult DB::fetchResult(SQLLogger* sqlLogger) const {
 			mysql_free_result(result);
 		}
 	} while (mysql_next_result(conn) == 0);
+	if (!failed.code) {
+		failed.read(conn); // a later statement of the batch
+	}
 	sqlLogger->fetchTime = timer.nsecsElapsed();
 	auto& st             = state.get();
 	st.fetchTime         = sqlLogger->fetchTime;
@@ -1121,23 +1149,21 @@ sqlResult DB::fetchResult(SQLLogger* sqlLogger) const {
 	if (skipWarning) {
 		// reset
 		skipWarning = false;
-	} else {
+	} else if (!failed.code) {
 		auto warn = this->getWarning(true);
 		if (!warn.isEmpty()) {
 			qDebug().noquote() << F16("warning for {} \n{}\n{}", state->lastSQL, warn, stacker());
 		}
 	}
 
-	unsigned int error = mysql_errno(conn);
+	const unsigned int error = failed.code;
 	if (error && sqlLogger) {
-		sqlLogger->error = mysql_error(conn);
+		sqlLogger->error = failed.text;
 		//There should be a better way...
 		sqlLogger->res = res;
 	}
 
 	if (error) {
-		auto code = mysql_error(conn);
-
 		auto msg = fmt::format(R"(Mysql error for:
 {}
 ----------
@@ -1146,7 +1172,7 @@ Error was:
 Code:{}
 Query: {:.3f}	Fetch: {:.3f} )",
 		                       state->lastSQL,
-		                       code,
+		                       failed.text,
 		                       error,
 		                       (double)sqlLogger->serverTime / 1E9,
 		                       (double)sqlLogger->fetchTime / 1E9);
@@ -1170,9 +1196,19 @@ SqlResultV2 DB::fetchResultV2(SQLLogger* sqlLogger) const {
 	bool         first      = true;
 	unsigned int num_fields = 0;
 	MYSQL_FIELD* fields     = nullptr;
+	FetchError   failed;
+	// queryInner lets some errors pass on purpose (uniqueViolationNothrow, an empty query): still in conn, not of this fetch.
+	const bool letPass = mysql_errno(conn) != 0;
 	do {
 		// swap the whole result set we do not expect 1Gb+ result set if we use this function
 		MYSQL_RES* result = mysql_store_result(conn);
+		if (!result && !letPass) {
+			// The server sends the columns first, then reads the rows: a lock wait or a deadlock can come only now.
+			failed.read(conn);
+			if (failed.code) {
+				break;
+			}
+		}
 
 		if (result) {
 			if (first) {
@@ -1213,6 +1249,9 @@ SqlResultV2 DB::fetchResultV2(SQLLogger* sqlLogger) const {
 			mysql_free_result(result);
 		}
 	} while (mysql_next_result(conn) == 0);
+	if (!failed.code) {
+		failed.read(conn); // a later statement of the batch
+	}
 	sqlLogger->fetchTime = timer.nsecsElapsed();
 	auto& st             = state.get();
 	st.fetchTime         = sqlLogger->fetchTime;
@@ -1224,16 +1263,16 @@ SqlResultV2 DB::fetchResultV2(SQLLogger* sqlLogger) const {
 	if (skipWarning) {
 		// reset
 		skipWarning = false;
-	} else {
+	} else if (!failed.code) {
 		auto warn = this->getWarning(true);
 		if (!warn.isEmpty()) {
 			qDebug().noquote() << F16("warning for {} \n{}\n{}", state->lastSQL, warn, stacker());
 		}
 	}
 
-	unsigned int error = mysql_errno(conn);
+	const unsigned int error = failed.code;
 	if (error && sqlLogger) {
-		sqlLogger->error = mysql_error(conn);
+		sqlLogger->error = failed.text;
 		//There should be a better way...
 		//sqlLogger->res = res;
 	}
@@ -1246,7 +1285,7 @@ Error was:
 {}
 Code:{}
 Query: {:.3f}	Fetch: {:.3f} )",
-		                       state->lastSQL, mysql_error(conn), error, (double)sqlLogger->serverTime / 1E9, (double)sqlLogger->fetchTime / 1E9);
+		                       state->lastSQL, failed.text, error, (double)sqlLogger->serverTime / 1E9, (double)sqlLogger->fetchTime / 1E9);
 		throw DBException(msg, DBException::nr2Enum(error));
 	}
 
