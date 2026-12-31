@@ -14,9 +14,6 @@
 using namespace std;
 
 void bHeaders::add(const std::string_view& key, const std::string_view& value) {
-	QStringAdt k = key;
-	QStringAdt v = value;
-
 	//we no longer have the problem of having orrible traffic ATM, so we can skip this
 	// if (!isValidUTF8(key, &k)) {
 	// 	throw ExceptionV2(QSL("Invalid utf8 in header %1 (value %2)").arg(base64this(key), QString::fromStdString(value.data())));
@@ -27,7 +24,14 @@ void bHeaders::add(const std::string_view& key, const std::string_view& value) {
 
 	//https://stackoverflow.com/questions/64967098/how-to-get-nginx-to-add-a-header-without-converting-it-to-lowercase
 	//In short headers are CASE INSENSITIVE (slow -.-) but HTTP2 requires them to be lowercase
-	insert({k.toLower(), {v}});
+	//The name of a header is always ASCII (Beast refuses anything else), so no locale and no unicode rules: this runs for each header of each request
+	QString k = QString::fromLatin1(key.data(), static_cast<qsizetype>(key.size()));
+	for (QChar& c : k) {
+		if (c >= u'A' && c <= u'Z') {
+			c = QChar(c.unicode() | 0x20);
+		}
+	}
+	insert({std::move(k), {QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()))}});
 }
 
 void bHeaders::set(const std::multimap<std::string, std::string>& headers) {
