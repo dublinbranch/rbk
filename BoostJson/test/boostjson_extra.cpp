@@ -14,6 +14,32 @@ BOOST_AUTO_TEST_CASE(escape_json_escapes_quotes_and_backslash)
 	BOOST_CHECK_EQUAL(escape_json(std::string(R"(a"b\c)")), std::string(R"(a\"b\\c)"));
 }
 
+BOOST_AUTO_TEST_CASE(pretty_print_known_text)
+{
+	const auto want = R"({
+    "a \"b\"" : [
+        1,
+        -2,
+        3.48E1,
+        "x\ny"
+    ],
+    "e" : {
+
+    },
+    "n" : null,
+    "t" : true
+}
+)";
+	const bj::object obj{{"a \"b\"", {1, -2, 34.8, "x\ny"}}, {"e", bj::object{}}, {"n", nullptr}, {"t", true}};
+	BOOST_CHECK_EQUAL(pretty_print(obj), want);
+	BOOST_CHECK_EQUAL(pretty_print(bj::value(obj)), want);
+	BOOST_CHECK_EQUAL(pretty_print(bj::array{}), "[\n\n]\n");
+	BOOST_CHECK_EQUAL(pretty_print(bj::value(7)), "7\n");
+	// Longer than the buffer of the printer.
+	const std::string text(2000, 'q');
+	BOOST_CHECK_EQUAL(pretty_print(bj::value(text)), '"' + text + "\"\n");
+}
+
 BOOST_AUTO_TEST_CASE(pretty_print_object_contains_keys)
 {
 	auto r = parseJson(std::string_view(R"({"z":1})"), false);
